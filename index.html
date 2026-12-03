@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>IT Helpdesk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: service-desk console. Status strip on top, queue on the left, ticket on the right; stacks to one pane on phones. */
+:root {
+  --bg: #eef2f3; --surface: #ffffff; --sunk: #f6f8f9; --ink: #15212a; --muted: #5a6873; --line: #d9e1e5;
+  --accent: #0a6a85; --accent-ink: #ffffff; --focus: #0a6a85;
+  --c-new: #0a6a85; --c-progress: #9a5b00; --c-waiting: #7446b0; --c-resolved: #23764a; --c-closed: #67757f;
+  --c-p1: #c0262d; --c-p2: #c25e00; --c-p3: #2b63ad; --c-p4: #67757f; --c-over: #c0262d;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --r: 8px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0d1418; --surface: #141e24; --sunk: #10181d; --ink: #e2e9ed; --muted: #92a1ab; --line: #25333b;
+  --accent: #46b5d3; --accent-ink: #06141a; --focus: #46b5d3;
+  --c-new: #46b5d3; --c-progress: #e2a446; --c-waiting: #b28ef0; --c-resolved: #5cc98d; --c-closed: #93a1ab;
+  --c-p1: #ff6b6b; --c-p2: #f0a14e; --c-p3: #74a7f0; --c-p4: #93a1ab; --c-over: #ff6b6b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0d1418; --surface: #141e24; --sunk: #10181d; --ink: #e2e9ed; --muted: #92a1ab; --line: #25333b;
+  --accent: #46b5d3; --accent-ink: #06141a; --focus: #46b5d3;
+  --c-new: #46b5d3; --c-progress: #e2a446; --c-waiting: #b28ef0; --c-resolved: #5cc98d; --c-closed: #93a1ab;
+  --c-p1: #ff6b6b; --c-p2: #f0a14e; --c-p3: #74a7f0; --c-p4: #93a1ab; --c-over: #ff6b6b; color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 32px }
+[hidden]:not([hidden=until-found i]) { display: none !important }
+.wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: 14px }
+button, input, select, textarea { font: inherit; color: inherit }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums }
+
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0 }
+.brand h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em }
+.brand .who { color: var(--muted); font-size: 13px }
+
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 7px 12px; cursor: pointer; font-weight: 500; white-space: nowrap }
+.btn:hover { border-color: var(--muted) }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
+.btn.primary:hover { filter: brightness(1.08) }
+.btn.danger { color: var(--c-p1); border-color: color-mix(in srgb, var(--c-p1) 40%, var(--line)) }
+.btn.small { padding: 4px 9px; font-size: 13px }
+.btn:disabled { opacity: .5; cursor: default }
+
+.strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; text-align: left; cursor: pointer; display: grid; gap: 2px }
+.stat .n { font-family: var(--mono); font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--c) }
+.stat .l { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em }
+.stat[aria-pressed="true"] { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c) }
+
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.toolbar input[type=search] { flex: 1 1 220px; min-width: 0 }
+.field, .toolbar input, .toolbar select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px }
+.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); white-space: nowrap }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 14px; align-items: start }
+.pane { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); min-width: 0 }
+.queue { overflow: hidden }
+.queue-head { display: flex; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em }
+.rows { list-style: none; margin: 0; padding: 0 }
+.row { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 0 12px; padding: 11px 14px 11px 0; border-bottom: 1px solid var(--line); cursor: pointer }
+.row:last-child { border-bottom: 0 }
+.row:hover { background: var(--sunk) }
+.row[aria-current="true"] { background: color-mix(in srgb, var(--accent) 9%, var(--surface)) }
+.row .sev { grid-row: span 2; background: var(--c); border-radius: 0 2px 2px 0 }
+.row .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.row .meta { color: var(--muted); font-size: 12.5px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; grid-column: 2 }
+.row .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; grid-row: 1 / span 2; grid-column: 3 }
+.empty { padding: 36px 20px; text-align: center; color: var(--muted); display: grid; gap: 10px; justify-items: center }
+.empty strong { color: var(--ink); font-size: 15px }
+
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); white-space: nowrap }
+.chip.dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c) }
+.due { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap }
+.due.over { color: var(--c-over); font-weight: 500 }
+.av { width: 20px; height: 20px; border-radius: 50%; vertical-align: middle; object-fit: cover }
+
+.detail { padding: 18px; display: grid; gap: 16px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px) }
+.detail .back { display: none }
+.d-head { display: grid; gap: 6px }
+.d-head .id { color: var(--muted); font-size: 12.5px }
+.d-head h2 { margin: 0; font-size: 18px; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere }
+.d-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px }
+.kv { display: grid; gap: 4px; min-width: 0 }
+.kv > label, .kv > .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
+.kv .v { overflow-wrap: anywhere }
+.kv select, .kv input { width: 100% }
+.desc { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; max-height: 260px; overflow: auto }
+.person { display: flex; align-items: center; gap: 7px; min-width: 0 }
+.person span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+.picker { position: relative }
+.picker .menu { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / .14); max-height: 240px; overflow: auto }
+.picker .menu button { display: flex; width: 100%; gap: 8px; align-items: center; padding: 7px 10px; background: none; border: 0; text-align: left; cursor: pointer }
+.picker .menu button:hover, .picker .menu button:focus-visible { background: var(--sunk) }
+.picker .menu .none { padding: 8px 10px; color: var(--muted); font-size: 13px }
+
+.log { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px }
+.log li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px }
+.log .body { min-width: 0 }
+.log .by { font-size: 12.5px; color: var(--muted) }
+.log .by b { color: var(--ink); font-weight: 600 }
+.log .txt { white-space: pre-wrap; overflow-wrap: anywhere }
+.log .ev .txt { color: var(--muted); font-size: 13px }
+.note { display: grid; gap: 8px }
+.note textarea { min-height: 70px; resize: vertical; width: 100% }
+.note .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap }
+h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
+.confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px }
+
+.notice { padding: 10px 14px; border-radius: 6px; background: color-mix(in srgb, var(--c-progress) 12%, var(--surface)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--c-progress) 35%, var(--line)) }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 6px; font-weight: 500; z-index: 60 }
+
+.overlay { position: fixed; inset: 0; z-index: 50; background: rgb(8 14 18 / .45); display: grid; place-items: start center; overflow: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 24px) max(16px, env(safe-area-inset-left, 0px)) }
+.modal { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; width: 100%; max-width: 640px; padding: 20px; display: grid; gap: 14px }
+.modal h2 { margin: 0; font-size: 18px }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px }
+.form-grid .full { grid-column: 1 / -1 }
+.form-grid textarea { min-height: 120px; resize: vertical }
+.hint { font-size: 12.5px; color: var(--muted) }
+.prio-opts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px }
+.prio-opts label { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; cursor: pointer; display: grid; gap: 2px; font-size: 12.5px; color: var(--muted) }
+.prio-opts label b { color: var(--c); font-size: 13.5px }
+.prio-opts input { position: absolute; opacity: 0; pointer-events: none }
+.prio-opts label:has(input:checked) { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); background: color-mix(in srgb, var(--c) 7%, var(--surface)) }
+.prio-opts label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px }
+.modal .actions { display: flex; justify-content: flex-end; gap: 8px }
+.err { color: var(--c-p1); font-size: 13px }
+
+@media (max-width: 860px) {
+  .layout { grid-template-columns: minmax(0, 1fr) }
+  .layout.show-detail .queue { display: none }
+  .layout:not(.show-detail) .detail { display: none }
+  .detail { position: static }
+  .detail .back { display: inline-flex; justify-self: start }
+  .strip { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (max-width: 520px) {
+  .d-grid, .form-grid { grid-template-columns: minmax(0, 1fr) }
+  .prio-opts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .row .right .due { display: none }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1>IT Helpdesk</h1><span class="who" id="who"></span></div>
+    <button class="btn primary" id="newBtn" type="button">New ticket</button>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <div class="strip" id="strip" role="group" aria-label="Queue summary"></div>
+
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="Search ticket #, title, asset tag, location" aria-label="Search tickets">
+    <select id="fCat" aria-label="Category"><option value="">All categories</option></select>
+    <select id="fPri" aria-label="Priority"><option value="">All priorities</option></select>
+    <select id="sort" aria-label="Sort">
+      <option value="sla">Sort: SLA due</option>
+      <option value="new">Sort: Newest</option>
+      <option value="upd">Sort: Recently updated</option>
+    </select>
+    <label class="check"><input type="checkbox" id="mine"> Assigned to me</label>
+  </div>
+
+  <div class="layout" id="layout">
+    <section class="pane queue" aria-label="Ticket queue">
+      <div class="queue-head"><span id="qTitle">Active tickets</span><span id="qCount" class="mono"></span></div>
+      <ul class="rows" id="rows"></ul>
+      <div class="empty" id="qEmpty" hidden></div>
+    </section>
+    <section class="pane detail" id="detail" aria-label="Ticket details"></section>
+  </div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <form class="modal" id="newForm" novalidate>
+    <h2>New ticket</h2>
+    <div class="form-grid">
+      <div class="kv full"><label for="nTitle">Summary</label>
+        <input class="field" id="nTitle" maxlength="140" placeholder="e.g. Laptop won't connect to office Wi-Fi" required></div>
+      <div class="kv"><label for="nCat">Category</label><select class="field" id="nCat"></select></div>
+      <div class="kv"><label for="nReqInput">Requester</label>
+        <div class="picker" id="nReqPicker"></div></div>
+      <div class="kv full"><span class="k">Priority</span>
+        <div class="prio-opts" id="nPrio" role="radiogroup" aria-label="Priority"></div></div>
+      <div class="kv"><label for="nAsset">Asset tag</label><input class="field mono" id="nAsset" maxlength="40" placeholder="e.g. LT-0142"></div>
+      <div class="kv"><label for="nLoc">Location</label><input class="field" id="nLoc" maxlength="80" placeholder="e.g. HQ level 3, finance"></div>
+      <div class="kv full"><label for="nDesc">What's happening?</label>
+        <textarea class="field" id="nDesc" maxlength="8000" placeholder="What you were doing, what you expected, what happened instead. Include any error message."></textarea></div>
+    </div>
+    <div class="err" id="nErr" hidden></div>
+    <div class="actions">
+      <button class="btn" type="button" id="nCancel">Cancel</button>
+      <button class="btn primary" type="submit" id="nSubmit">Create ticket</button>
+    </div>
+  </form>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const STATUSES = [
+  { k: "new", label: "New", c: "--c-new" },
+  { k: "progress", label: "In progress", c: "--c-progress" },
+  { k: "waiting", label: "Waiting on requester", c: "--c-waiting" },
+  { k: "resolved", label: "Resolved", c: "--c-resolved" },
+  { k: "closed", label: "Closed", c: "--c-closed" },
+];
+const ACTIVE = ["new", "progress", "waiting"];
+const PRI = {
+  P1: { label: "Critical", hint: "Many people stopped", hours: 4, c: "--c-p1" },
+  P2: { label: "High", hint: "Team or key system degraded", hours: 8, c: "--c-p2" },
+  P3: { label: "Normal", hint: "One person, workaround exists", hours: 72, c: "--c-p3" },
+  P4: { label: "Low", hint: "Request or minor issue", hours: 120, c: "--c-p4" },
+};
+const CATS = ["Hardware", "Software", "Network & Wi-Fi", "Account & access", "Email", "Printer & scanner", "Phone & mobile", "Other"];
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const stLabel = (k) => (STATUSES.find((s) => s.k === k) || STATUSES[0]);
+const statusChip = (k) => { const s = stLabel(k); return `<span class="chip dot" style="--c:var(${s.c})">${esc(s.label)}</span>`; };
+const prioChip = (p) => { const x = PRI[p] || PRI.P3; return `<span class="chip" style="--c:var(${x.c})">${esc(p)} · ${esc(x.label)}</span>`; };
+
+const S = {
+  db: null, user: null, me: null, canWrite: true, canAdmin: false,
+  tickets: [], loaded: false, names: {}, avatars: {},
+  filter: { status: "active", q: "", cat: "", pri: "", mine: false, sort: "sla" },
+  sel: null, drafts: {}, confirmDel: false, lastDetailKey: null,
+  newReq: null,
+};
+
+function fmtDur(ms) {
+  const m = Math.round(Math.abs(ms) / 60000);
+  if (m < 60) return m + "m";
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + "h" + (h < 10 && m % 60 ? " " + (m % 60) + "m" : "");
+  return Math.floor(h / 24) + "d";
+}
+function ago(t) { const d = Date.now() - t; return d < 60000 ? "just now" : fmtDur(d) + " ago"; }
+function fullDate(t) { return new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); }
+function dueAt(t) { return (t.createdAt || 0) + (PRI[t.priority] || PRI.P3).hours * 3600000; }
+function slaText(t) {
+  if (!ACTIVE.includes(t.status)) {
+    if (t.resolvedAt) { const met = t.resolvedAt <= dueAt(t); return { txt: met ? "SLA met" : "SLA missed", over: !met }; }
+    return { txt: "", over: false };
+  }
+  const left = dueAt(t) - Date.now();
+  return left < 0 ? { txt: "Overdue " + fmtDur(left), over: true } : { txt: "Due in " + fmtDur(left), over: false };
+}
+const isOver = (t) => ACTIVE.includes(t.status) && dueAt(t) < Date.now();
+const nameOf = (id) => (id ? (id === S.me ? (S.names[id] ? S.names[id] + " (you)" : "You") : S.names[id] || "Someone") : "");
+const avOf = (id) => S.avatars[id] || "";
+function personHTML(id, empty = "Unassigned") {
+  if (!id) return `<span class="person" style="color:var(--muted)">${esc(empty)}</span>`;
+  const a = avOf(id);
+  return `<span class="person">${a ? `<img class="av" alt="" src="${esc(a)}">` : ""}<span>${esc(nameOf(id))}</span></span>`;
+}
+
+function toast(msg) {
+  const el = $("toast"); el.textContent = msg; el.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 2400);
+}
+function notice(msg) { const n = $("notice"); n.textContent = msg || ""; n.hidden = !msg; }
+
+/* ---------- names ---------- */
+async function resolveNames(ids) {
+  if (!S.user || !ids.length) return;
+  const ps = await S.user.profiles([...new Set(ids)]);
+  let changed = false;
+  for (const id in ps) {
+    const p = ps[id];
+    if ((p.name || "") !== (S.names[id] || "") || p.avatarUrl !== S.avatars[id]) { changed = true; S.names[id] = p.name || ""; S.avatars[id] = p.avatarUrl; }
+  }
+  if (changed) { S.lastDetailKey = null; render(); }
+}
+function idsOnScreen() {
+  const ids = new Set(); if (S.me) ids.add(S.me);
+  for (const t of S.tickets) {
+    if (t.requesterId) ids.add(t.requesterId);
+    if (t.assigneeId) ids.add(t.assigneeId);
+    if (t.id === S.sel) for (const e of t.log || []) if (e.by) ids.add(e.by);
+  }
+  return [...ids];
+}
+
+/* ---------- people picker ---------- */
+function mountPicker(host, { inputId, placeholder, onPick, allowMe = true }) {
+  host.innerHTML = `<input class="field" id="${inputId}" autocomplete="off" placeholder="${esc(placeholder)}"><div class="menu" hidden></div>`;
+  const input = host.querySelector("input"), menu = host.querySelector(".menu");
+  const show = async (q) => {
+    if (!S.user) return;
+    const hits = await S.user.search(q);
+    for (const h of hits) { S.names[h.id] = h.name; S.avatars[h.id] = h.avatarUrl; }
+    menu.innerHTML = "";
+    if (allowMe && S.me && !hits.some((h) => h.id === S.me) && !q) hits.unshift({ id: S.me, name: S.names[S.me] || "You", avatarUrl: S.avatars[S.me] });
+    if (!hits.length) { const d = document.createElement("div"); d.className = "none"; d.textContent = q ? "No one matches that name." : "Type a name to search your organization."; menu.append(d); }
+    for (const h of hits) {
+      const b = document.createElement("button"); b.type = "button";
+      if (h.avatarUrl) { const i = document.createElement("img"); i.className = "av"; i.alt = ""; i.src = h.avatarUrl; b.append(i); }
+      const s = document.createElement("span"); s.textContent = h.id === S.me ? (h.name || "You") + " (you)" : h.name || "Someone"; b.append(s);
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", () => { menu.hidden = true; input.blur(); onPick(h.id); });
+      menu.append(b);
+    }
+    menu.hidden = false;
+  };
+  input.addEventListener("focus", () => show(input.value.trim()));
+  input.addEventListener("input", () => show(input.value.trim()));
+  input.addEventListener("blur", () => setTimeout(() => (menu.hidden = true), 120));
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape") { menu.hidden = true; input.blur(); } });
+  return input;
+}
+
+/* ---------- writes ---------- */
+const chains = {};
+function writeTicket(id, patch, eventText) {
+  const t = S.tickets.find((x) => x.id === id); if (!t || !S.db) return;
+  const now = Date.now();
+  const body = { ...patch, updatedAt: now };
+  if (eventText) body.log = [...(t.log || []), { kind: "event", by: S.me, at: now, text: eventText }].slice(-300);
+  chains[id] = (chains[id] || Promise.resolve()).then(() => S.db.doc("tickets/" + id).update(body)).catch((e) => {
+    if (e?.code === "invalid_argument") { S.canWrite = false; render(); notice("You can view tickets but not change them. Ask the page owner for Contributor access."); }
+    else toast("Couldn't save. Check your connection and try again.");
+  });
+}
+
+function newId() {
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  const r = Math.random().toString(36).slice(2, 5).toUpperCase().padEnd(3, "0");
+  return `IT-${String(d.getFullYear()).slice(2)}${p(d.getMonth() + 1)}${p(d.getDate())}-${r}`;
+}
+
+/* ---------- render ---------- */
+function visibleTickets() {
+  const f = S.filter, q = f.q.toLowerCase();
+  let list = S.tickets.filter((t) => {
+    if (f.status === "active" && !ACTIVE.includes(t.status)) return false;
+    if (f.status === "overdue" && !isOver(t)) return false;
+    if (!["active", "overdue", "all"].includes(f.status) && t.status !== f.status) return false;
+    if (f.cat && t.category !== f.cat) return false;
+    if (f.pri && t.priority !== f.pri) return false;
+    if (f.mine && t.assigneeId !== S.me) return false;
+    if (q) {
+      const hay = [t.id, t.title, t.assetTag, t.location, t.category, nameOf(t.requesterId), nameOf(t.assigneeId)].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const by = {
+    sla: (a, b) => (ACTIVE.includes(b.status) - ACTIVE.includes(a.status)) || dueAt(a) - dueAt(b),
+    new: (a, b) => b.createdAt - a.createdAt,
+    upd: (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
+  }[f.sort];
+  return list.sort(by);
+}
+
+function renderStrip() {
+  const count = (k) => S.tickets.filter((t) => t.status === k).length;
+  const items = [
+    { k: "new", label: "New", n: count("new"), c: "--c-new" },
+    { k: "progress", label: "In progress", n: count("progress"), c: "--c-progress" },
+    { k: "waiting", label: "Waiting", n: count("waiting"), c: "--c-waiting" },
+    { k: "overdue", label: "Past SLA", n: S.tickets.filter(isOver).length, c: "--c-over" },
+    { k: "resolved", label: "Resolved", n: count("resolved"), c: "--c-resolved" },
+  ];
+  $("strip").innerHTML = items.map((i) =>
+    `<button type="button" class="stat" data-k="${i.k}" style="--c:var(${i.c})" aria-pressed="${S.filter.status === i.k}">
+      <span class="n">${S.loaded ? i.n : "–"}</span><span class="l">${esc(i.label)}</span></button>`).join("");
+}
+
+function renderQueue() {
+  const list = visibleTickets();
+  const titles = { active: "Active tickets", overdue: "Past SLA", all: "All tickets" };
+  $("qTitle").textContent = titles[S.filter.status] || stLabel(S.filter.status).label;
+  $("qCount").textContent = S.loaded ? list.length : "";
+  $("fStatus").value = S.filter.status;
+  const rows = $("rows"), empty = $("qEmpty");
+  rows.innerHTML = list.map((t) => {
+    const sla = slaText(t);
+    return `<li class="row" data-id="${esc(t.id)}" tabindex="0" aria-current="${t.id === S.sel}">
+      <span class="sev" style="--c:var(${(PRI[t.priority] || PRI.P3).c})"></span>
+      <span class="t">${esc(t.title)}</span>
+      <span class="right">${statusChip(t.status)}${sla.txt ? `<span class="due ${sla.over ? "over" : ""}">${esc(sla.txt)}</span>` : ""}</span>
+      <span class="meta"><span class="mono">${esc(t.id)}</span><span>${esc(t.priority)}</span><span>${esc(t.category)}</span><span>${esc(nameOf(t.requesterId))}</span>${t.assigneeId ? `<span>→ ${esc(nameOf(t.assigneeId))}</span>` : ""}</span>
+    </li>`;
+  }).join("");
+  empty.hidden = list.length > 0;
+  if (!list.length) {
+    if (!S.loaded) empty.innerHTML = `<strong>Loading tickets…</strong>`;
+    else if (!S.tickets.length) empty.innerHTML = `<strong>No tickets yet</strong><span>When someone reports a problem, it shows up here with its priority and SLA clock.</span>${S.canWrite ? `<button class="btn primary" type="button" data-act="new">Log the first ticket</button>` : ""}`;
+    else empty.innerHTML = `<strong>Nothing matches these filters</strong><button class="btn" type="button" data-act="clear">Show all active tickets</button>`;
+  }
+}
+
+function renderDetail() {
+  const d = $("detail");
+  const t = S.tickets.find((x) => x.id === S.sel);
+  $("layout").classList.toggle("show-detail", !!t);
+  const key = t ? JSON.stringify([t, S.canWrite, S.canAdmin, S.confirmDel]) : "none:" + S.loaded + S.tickets.length;
+  if (key === S.lastDetailKey) return;
+  S.lastDetailKey = key;
+
+  if (!t) {
+    d.innerHTML = `<div class="empty"><strong>${S.tickets.length ? "Pick a ticket" : "Ticket details show here"}</strong><span>Select a ticket in the queue to see its history, assign it, change its status or add a note.</span></div>`;
+    return;
+  }
+  const focused = document.activeElement?.id;
+  const ro = !S.canWrite;
+  const sla = slaText(t);
+  const sel = (id, opts, val) => `<select class="field" id="${id}" ${ro ? "disabled" : ""}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const log = (t.log || []).slice().reverse();
+  d.innerHTML = `
+    <button class="btn small back" type="button" data-act="back">← Queue</button>
+    <div class="d-head">
+      <span class="id mono">${esc(t.id)} · opened ${esc(ago(t.createdAt))}</span>
+      <h2>${esc(t.title)}</h2>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${statusChip(t.status)}${prioChip(t.priority)}${sla.txt ? `<span class="chip" style="--c:var(${sla.over ? "--c-over" : "--c-closed"})">${esc(sla.txt)}</span>` : ""}</div>
+    </div>
+    <div class="d-grid">
+      <div class="kv"><label for="dStatus">Status</label>${sel("dStatus", STATUSES.map((s) => [s.k, s.label]), t.status)}</div>
+      <div class="kv"><label for="dPri">Priority</label>${sel("dPri", Object.entries(PRI).map(([k, v]) => [k, `${k} · ${v.label} (${v.hours < 24 ? v.hours + "h" : v.hours / 24 + "d"} SLA)`]), t.priority)}</div>
+      <div class="kv"><span class="k">Assignee</span>${personHTML(t.assigneeId)}
+        ${ro ? "" : `<div style="display:flex;gap:6px;flex-wrap:wrap">${t.assigneeId !== S.me ? `<button class="btn small" type="button" data-act="take">Assign to me</button>` : ""}${t.assigneeId ? `<button class="btn small" type="button" data-act="unassign">Unassign</button>` : ""}</div><div class="picker" id="dAssignPicker"></div>`}</div>
+      <div class="kv"><label for="dCat">Category</label>${sel("dCat", CATS.map((c) => [c, c]), t.category)}</div>
+      <div class="kv"><span class="k">Requester</span>${personHTML(t.requesterId, "Unknown")}</div>
+      <div class="kv"><span class="k">SLA due</span><span class="v mono">${esc(fullDate(dueAt(t)))}</span></div>
+      <div class="kv"><span class="k">Asset tag</span><span class="v mono">${esc(t.assetTag || "—")}</span></div>
+      <div class="kv"><span class="k">Location</span><span class="v">${esc(t.location || "—")}</span></div>
+    </div>
+    <div class="kv"><span class="k">Description</span><div class="desc">${esc(t.description || "No description given.")}</div></div>
+    <div style="display:grid;gap:10px">
+      <h3>Activity</h3>
+      ${ro ? "" : `<div class="note"><textarea class="field" id="note" maxlength="4000" placeholder="Add a note: troubleshooting steps, a reply to the requester, the fix…" aria-label="Add a note"></textarea>
+        <div class="actions"><button class="btn small" type="button" data-act="note-resolve">Add note and resolve</button><button class="btn small primary" type="button" data-act="note">Add note</button></div></div>`}
+      <ul class="log">${log.length ? log.map((e) => `<li class="${e.kind === "event" ? "ev" : ""}">${avOf(e.by) ? `<img class="av" alt="" src="${esc(avOf(e.by))}">` : "<span></span>"}
+        <div class="body"><div class="by"><b>${esc(nameOf(e.by))}</b> · <span title="${esc(fullDate(e.at))}">${esc(ago(e.at))}</span></div><div class="txt">${esc(e.text)}</div></div></li>`).join("") : `<li><span></span><span class="hint">No activity yet.</span></li>`}</ul>
+    </div>
+    ${S.canAdmin ? (S.confirmDel
+      ? `<div class="confirm"><span>Delete ${esc(t.id)} for everyone? This can't be undone.</span><button class="btn small danger" type="button" data-act="del-yes">Delete ticket</button><button class="btn small" type="button" data-act="del-no">Keep it</button></div>`
+      : `<div><button class="btn small danger" type="button" data-act="del">Delete ticket</button></div>`) : ""}
+  `;
+  const note = $("note");
+  if (note) {
+    note.value = S.drafts[t.id] || "";
+    note.addEventListener("input", () => (S.drafts[t.id] = note.value));
+    if (focused === "note") note.focus();
+  }
+  const host = $("dAssignPicker");
+  if (host) mountPicker(host, { inputId: "dAssign", placeholder: "Assign to someone else…", onPick: (pid) => {
+    if (pid === t.assigneeId) return;
+    writeTicket(t.id, { assigneeId: pid, ...(t.status === "new" ? { status: "progress" } : {}) }, `Assigned to ${S.names[pid] || "someone"}`);
+  } });
+  for (const [id, field, label] of [["dStatus", "status"], ["dPri", "priority"], ["dCat", "category"]]) {
+    const el = $(id); if (!el) continue;
+    el.addEventListener("change", () => {
+      const v = el.value, patch = { [field]: v };
+      let text;
+      if (field === "status") {
+        text = `Status: ${stLabel(t.status).label} → ${stLabel(v).label}`;
+        if (v === "resolved" || v === "closed") { if (!t.resolvedAt) patch.resolvedAt = Date.now(); }
+        else patch.resolvedAt = null;
+      } else if (field === "priority") text = `Priority: ${t.priority} → ${v}`;
+      else text = `Category: ${t.category} → ${v}`;
+      writeTicket(t.id, patch, text);
+    });
+  }
+}
+
+function render() {
+  renderStrip(); renderQueue(); renderDetail();
+  $("newBtn").hidden = !S.canWrite;
+  resolveNames(idsOnScreen());
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click", (e) => {
+  const stat = e.target.closest(".stat");
+  if (stat) { const k = stat.dataset.k; S.filter.status = S.filter.status === k ? "active" : k; render(); return; }
+  const row = e.target.closest(".row");
+  if (row) { select(row.dataset.id); return; }
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (!act) return;
+  const t = S.tickets.find((x) => x.id === S.sel);
+  if (act === "new") openNew();
+  if (act === "clear") { Object.assign(S.filter, { status: "active", q: "", cat: "", pri: "", mine: false }); syncToolbar(); render(); }
+  if (act === "back") select(null);
+  if (!t) return;
+  if (act === "take") writeTicket(t.id, { assigneeId: S.me, ...(t.status === "new" ? { status: "progress" } : {}) }, "Took this ticket");
+  if (act === "unassign") writeTicket(t.id, { assigneeId: null }, "Unassigned");
+  if (act === "note" || act === "note-resolve") {
+    const text = ($("note")?.value || "").trim();
+    if (!text && act === "note") { $("note")?.focus(); return; }
+    const now = Date.now();
+    const log = [...(t.log || [])];
+    if (text) log.push({ kind: "note", by: S.me, at: now, text });
+    const patch = { updatedAt: now };
+    if (act === "note-resolve" && t.status !== "resolved") {
+      log.push({ kind: "event", by: S.me, at: now, text: `Status: ${stLabel(t.status).label} → Resolved` });
+      patch.status = "resolved"; if (!t.resolvedAt) patch.resolvedAt = now;
+    }
+    patch.log = log.slice(-300);
+    S.drafts[t.id] = "";
+    chains[t.id] = (chains[t.id] || Promise.resolve()).then(() => S.db.doc("tickets/" + t.id).update(patch))
+      .then(() => toast(act === "note" ? "Note added" : "Resolved"))
+      .catch(() => { S.drafts[t.id] = text; S.lastDetailKey = null; render(); toast("Couldn't save the note. Try again."); });
+  }
+  if (act === "del") { S.confirmDel = true; renderDetail(); }
+  if (act === "del-no") { S.confirmDel = false; renderDetail(); }
+  if (act === "del-yes") {
+    const id = t.id; S.confirmDel = false; select(null);
+    S.db.doc("tickets/" + id).delete().then(() => toast(`${id} deleted`)).catch(() => toast("Couldn't delete. Try again."));
+  }
+});
+document.addEventListener("keydown", (e) => {
+  const row = e.target.closest?.(".row");
+  if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(row.dataset.id); }
+  if (e.key === "Escape" && !$("overlay").hidden) closeNew();
+});
+
+function select(id) {
+  S.sel = id; S.confirmDel = false;
+  try { if (id) history.replaceState(null, "", "#" + id); else history.replaceState(null, "", location.pathname + location.search); } catch {}
+  render();
+  if (id && matchMedia("(max-width: 860px)").matches) window.scrollTo({ top: 0 });
+}
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h && h !== S.sel) select(h); });
+
+/* toolbar: status select added for completeness */
+(function buildToolbar() {
+  const st = document.createElement("select"); st.id = "fStatus"; st.setAttribute("aria-label", "Status");
+  st.innerHTML = [["active", "Active"], ...STATUSES.map((s) => [s.k, s.label]), ["overdue", "Past SLA"], ["all", "All statuses"]]
+    .map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
+  $("fCat").before(st);
+  st.addEventListener("change", () => { S.filter.status = st.value; render(); });
+  $("fCat").innerHTML += CATS.map((c) => `<option>${esc(c)}</option>`).join("");
+  $("fPri").innerHTML += Object.entries(PRI).map(([k, v]) => `<option value="${k}">${k} · ${esc(v.label)}</option>`).join("");
+  $("q").addEventListener("input", (e) => { S.filter.q = e.target.value; renderQueue(); });
+  $("fCat").addEventListener("change", (e) => { S.filter.cat = e.target.value; render(); });
+  $("fPri").addEventListener("change", (e) => { S.filter.pri = e.target.value; render(); });
+  $("sort").addEventListener("change", (e) => { S.filter.sort = e.target.value; render(); });
+  $("mine").addEventListener("change", (e) => { S.filter.mine = e.target.checked; render(); });
+})();
+function syncToolbar() { $("q").value = S.filter.q; $("fCat").value = S.filter.cat; $("fPri").value = S.filter.pri; $("mine").checked = S.filter.mine; $("sort").value = S.filter.sort; }
+
+/* ---------- new ticket ---------- */
+$("nCat").innerHTML = CATS.map((c) => `<option>${esc(c)}</option>`).join("");
+$("nPrio").innerHTML = Object.entries(PRI).map(([k, v]) =>
+  `<label style="--c:var(${v.c})"><input type="radio" name="nPrio" value="${k}" ${k === "P3" ? "checked" : ""}><b>${k} · ${esc(v.label)}</b><span>${esc(v.hint)}</span><span class="mono">${v.hours < 24 ? v.hours + "h" : v.hours / 24 + "d"} SLA</span></label>`).join("");
+
+function renderReqPicker() {
+  const host = $("nReqPicker");
+  const input = mountPicker(host, { inputId: "nReqInput", placeholder: "Me", onPick: (pid) => { S.newReq = pid; input.value = pid === S.me ? "" : S.names[pid] || "Someone"; input.placeholder = "Me"; } });
+  if (S.newReq && S.newReq !== S.me) input.value = S.names[S.newReq] || "Someone";
+  input.addEventListener("input", () => { if (!input.value.trim()) S.newReq = null; });
+}
+function openNew() {
+  if (!S.canWrite) return;
+  $("overlay").hidden = false; $("nErr").hidden = true;
+  S.newReq = null; renderReqPicker();
+  setTimeout(() => $("nTitle").focus(), 0);
+}
+function closeNew() { $("overlay").hidden = true; $("newBtn").focus(); }
+$("newBtn").addEventListener("click", openNew);
+$("nCancel").addEventListener("click", closeNew);
+$("overlay").addEventListener("mousedown", (e) => { if (e.target.id === "overlay") closeNew(); });
+$("newForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = $("nTitle").value.trim();
+  const err = $("nErr");
+  if (!title) { err.textContent = "Add a short summary so the team can triage it."; err.hidden = false; $("nTitle").focus(); return; }
+  if (!S.db) { err.textContent = "Tickets can't be saved from this view. Open the page signed in to claude.ai."; err.hidden = false; return; }
+  const now = Date.now(), id = newId();
+  const t = {
+    title, category: $("nCat").value, priority: document.querySelector('input[name="nPrio"]:checked')?.value || "P3",
+    status: "new", description: $("nDesc").value.trim(), assetTag: $("nAsset").value.trim(), location: $("nLoc").value.trim(),
+    requesterId: S.newReq || S.me, assigneeId: null, createdBy: S.me, createdAt: now, updatedAt: now, resolvedAt: null,
+    log: [{ kind: "event", by: S.me, at: now, text: S.newReq && S.newReq !== S.me ? `Logged on behalf of ${S.names[S.newReq] || "someone"}` : "Ticket opened" }],
+  };
+  $("nSubmit").disabled = true;
+  try {
+    await S.db.doc("tickets/" + id).set(t);
+    for (const f of ["nTitle", "nDesc", "nAsset", "nLoc"]) $(f).value = "";
+    closeNew(); toast(`${id} created`); select(id);
+  } catch (ex) {
+    err.textContent = ex?.code === "quota_exceeded" ? "The ticket store is full. Delete old closed tickets, then try again."
+      : ex?.code === "invalid_argument" ? "You don't have permission to create tickets here. Ask the page owner for Contributor access."
+      : "Couldn't create the ticket. Check your connection and try again.";
+    err.hidden = false;
+  } finally { $("nSubmit").disabled = false; }
+});
+
+/* ---------- boot ---------- */
+render();
+setInterval(() => { if (S.loaded) { renderStrip(); renderQueue(); } }, 60000);
+
+(async () => {
+  const [db, user] = await Promise.all([window.claude?.use?.("db") ?? null, window.claude?.use?.("user") ?? null]);
+  S.db = db; S.user = user;
+  if (user) {
+    const me = await user.me();
+    S.me = me.id; S.canAdmin = me.canEdit;
+    if (me.id) { S.names[me.id] = me.name; S.avatars[me.id] = me.avatarUrl; }
+    $("who").textContent = me.name ? "Signed in as " + me.name : "";
+    const w = await user.can("data.write");
+    S.canWrite = w !== false;
+  }
+  if (!db) {
+    S.canWrite = false; S.loaded = true;
+    notice("Tickets can't load in this view. Open the page signed in to claude.ai to see and log tickets.");
+    render(); return;
+  }
+  const timer = setTimeout(() => notice("Can't reach the ticket store yet. Tickets will appear as soon as it connects."), 10000);
+  db.collection("tickets").onSnapshot((snap) => {
+    S.tickets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    S.loaded = true;
+    if (!snap.metadata.fromCache) { clearTimeout(timer); notice(""); }
+    const h = location.hash.slice(1);
+    if (!S.sel && h && S.tickets.some((t) => t.id === h)) S.sel = h;
+    if (S.sel && !S.tickets.some((t) => t.id === S.sel) && !snap.metadata.fromCache) S.sel = null;
+    render();
+  }, (e) => {
+    clearTimeout(timer); S.loaded = true;
+    notice(e.code === "revoked" ? "" : "The ticket store stopped responding. Reload the page to reconnect.");
+    render();
+  });
+})();
+</script>
+</body>
+</html>
