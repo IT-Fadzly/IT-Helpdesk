@@ -89,7 +89,7 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 .d-head { display: grid; gap: 6px }
 .d-head .id { color: var(--muted); font-size: 12.5px }
 .d-head h2 { margin: 0; font-size: 18px; line-height: 1.3; text-wrap: balance; overflow-wrap: anywhere }
-.d-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px }
+.d-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start }
 .kv { display: grid; gap: 4px; min-width: 0 }
 .kv > label, .kv > .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
 .kv .v { overflow-wrap: anywhere }
@@ -137,6 +137,20 @@ h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .07e
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px }
 .err { color: var(--c-p1); font-size: 13px }
 
+/* work timer */
+.clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 500 }
+.live { color: var(--c-progress); font-weight: 500 }
+.timerbar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--r);
+  background: color-mix(in srgb, var(--c-progress) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c-progress) 35%, var(--line)) }
+.timerbar .what { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.timerbar .acts { display: flex; gap: 6px; flex-wrap: wrap }
+.timebox { display: grid; gap: 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 12px }
+.timebox .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap }
+.timebox .big { font-size: 22px }
+.timebox .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.timebox .people { display: grid; gap: 4px; font-size: 13px; color: var(--muted) }
+.timebox .people div { display: flex; justify-content: space-between; gap: 8px }
+
 @media (max-width: 860px) {
   .layout { grid-template-columns: minmax(0, 1fr) }
   .layout.show-detail .queue { display: none }
@@ -162,6 +176,8 @@ h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .07e
   </header>
 
   <div id="notice" class="notice" hidden></div>
+
+  <div id="timerbar" class="timerbar" hidden></div>
 
   <div class="strip" id="strip" role="group" aria-label="Queue summary"></div>
 
@@ -269,6 +285,105 @@ function personHTML(id, empty = "Unassigned") {
   if (!id) return `<span class="person" style="color:var(--muted)">${esc(empty)}</span>`;
   const a = avOf(id);
   return `<span class="person">${a ? `<img class="av" alt="" src="${esc(a)}">` : ""}<span>${esc(nameOf(id))}</span></span>`;
+}
+
+/* ---------- work timer ----------
+   ticket.work   = [{ by, start, end|null }]  one entry per stretch of work; end null = clock running
+   ticket.timers = { [userId]: "running" | "paused" | null }  each person's own timer on this ticket */
+const workOf = (t) => (Array.isArray(t.work) ? t.work : []);
+const myState = (t) => (t.timers || {})[S.me] || null;
+function spentParts(t, who) {
+  let base = 0; const opens = [];
+  for (const w of workOf(t)) {
+    if (who && w.by !== who) continue;
+    if (w.end) base += Math.max(0, w.end - w.start); else opens.push(w.start);
+  }
+  return { base, opens };
+}
+const spentNow = ({ base, opens }) => base + opens.reduce((a, s) => a + Math.max(0, Date.now() - s), 0);
+function fmtClock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return `${h}:${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+function fmtSpent(ms) { const m = Math.round(ms / 60000); return m < 1 ? "<1m" : m < 60 ? m + "m" : Math.floor(m / 60) + "h " + (m % 60) + "m"; }
+function clockHTML(parts, cls = "") {
+  return `<span class="clock ${cls}" data-base="${parts.base}" data-opens="${parts.opens.join(",")}">${fmtClock(spentNow(parts))}</span>`;
+}
+function tick() {
+  document.querySelectorAll("[data-opens]").forEach((el) => {
+    if (!el.dataset.opens) return;
+    el.textContent = fmtClock(spentNow({ base: +el.dataset.base, opens: el.dataset.opens.split(",").map(Number) }));
+  });
+}
+setInterval(tick, 1000);
+
+function timerAct(t, act) {
+  if (!S.db || !S.me) return;
+  const now = Date.now(), timers = { ...(t.timers || {}) };
+  let ms = 0;
+  let work = workOf(t).map((w) => (w.by === S.me && !w.end ? ((ms += now - w.start), { ...w, end: now }) : w));
+  let text;
+  if (act === "start" || act === "resume") {
+    // Only one running clock per person: starting here pauses your clock on any other ticket.
+    for (const o of S.tickets) if (o.id !== t.id && myState(o) === "running") timerAct(o, "switch");
+    work.push({ by: S.me, start: now, end: null });
+    timers[S.me] = "running";
+    text = act === "start" ? "Started work timer" : "Resumed work timer";
+  } else if (act === "pause" || act === "switch") {
+    timers[S.me] = "paused";
+    text = (act === "switch" ? "Timer paused (moved to another ticket)" : "Paused work timer") + ` · ${fmtSpent(ms)} this stretch`;
+  } else if (act === "stop") {
+    timers[S.me] = null;
+    text = `Stopped work timer · ${fmtSpent(spentNow(spentParts({ work }, S.me)))} total by ${S.names[S.me] || "you"}`;
+  } else return;
+  const patch = { work: work.slice(-500), timers };
+  if (act === "start" || act === "resume") {
+    // Starting work picks the ticket up: New moves to In progress, and an unowned ticket becomes yours.
+    if (t.status === "new") { patch.status = "progress"; text += " · status → In progress"; }
+    if (!t.assigneeId) { patch.assigneeId = S.me; text += " · assigned to " + (S.names[S.me] || "you"); }
+  }
+  writeTicket(t.id, patch, text);
+}
+// Resolving or closing a ticket stops every clock still running on it.
+function stopAllPatch(t, now) {
+  const work = workOf(t);
+  if (!work.some((w) => !w.end) && !Object.values(t.timers || {}).some(Boolean)) return null;
+  const timers = {}; for (const k in t.timers || {}) timers[k] = null;
+  return { work: work.map((w) => (w.end ? w : { ...w, end: now })), timers };
+}
+
+function renderTimerBar() {
+  const bar = $("timerbar");
+  const running = S.tickets.filter((t) => myState(t) === "running");
+  const paused = S.tickets.filter((t) => myState(t) === "paused" && ACTIVE.includes(t.status));
+  if (!S.me || (!running.length && !paused.length)) { bar.hidden = true; bar.innerHTML = ""; return; }
+  bar.hidden = false;
+  const r = running[0];
+  bar.innerHTML = r
+    ? `<span class="live">● Working</span>${clockHTML(spentParts(r, S.me))}
+       <span class="what"><span class="mono">${esc(r.id)}</span> · ${esc(r.title)}</span>
+       <span class="acts"><button class="btn small" type="button" data-act="t-pause" data-id="${esc(r.id)}">Pause</button>
+       <button class="btn small" type="button" data-act="t-stop" data-id="${esc(r.id)}">Stop</button>
+       ${r.id !== S.sel ? `<button class="btn small" type="button" data-act="open" data-id="${esc(r.id)}">Open</button>` : ""}</span>`
+    : `<span>Paused timers:</span><span class="acts">${paused.map((t) =>
+        `<button class="btn small" type="button" data-act="open" data-id="${esc(t.id)}"><span class="mono">${esc(t.id)}</span> · ${fmtClock(spentNow(spentParts(t, S.me)))}</button>`).join("")}</span>`;
+}
+
+function timeboxHTML(t, ro) {
+  const st = myState(t), work = workOf(t);
+  const people = [...new Set(work.map((w) => w.by))];
+  const btns = ro ? "" : st === "running"
+    ? `<span class="live">● Running</span><button class="btn small" type="button" data-act="t-pause">Pause</button><button class="btn small" type="button" data-act="t-stop">Stop</button>`
+    : st === "paused"
+    ? `<span class="hint">Paused</span><button class="btn small primary" type="button" data-act="t-resume">Resume</button><button class="btn small" type="button" data-act="t-stop">Stop</button>`
+    : `<button class="btn small primary" type="button" data-act="t-start">${work.some((w) => w.by === S.me) ? "Start again" : "Start timer"}</button>`;
+  return `<div class="timebox">
+    <div class="top"><div class="kv"><span class="k">Time spent</span>${clockHTML(spentParts(t), "big")}</div><div class="acts">${btns}</div></div>
+    ${people.length ? `<div class="people">${people.map((p) => {
+      const s = (t.timers || {})[p];
+      return `<div><span>${esc(nameOf(p))}${s === "running" ? ' <span class="live">● running</span>' : s === "paused" ? " · paused" : ""}</span>${clockHTML(spentParts(t, p))}</div>`;
+    }).join("")}</div>` : `<span class="hint">Start the timer when you begin working on this ticket. Pause for breaks or when you switch to something else.</span>`}
+  </div>`;
 }
 
 function toast(msg) {
@@ -396,7 +511,7 @@ function renderQueue() {
       <span class="sev" style="--c:var(${(PRI[t.priority] || PRI.P3).c})"></span>
       <span class="t">${esc(t.title)}</span>
       <span class="right">${statusChip(t.status)}${sla.txt ? `<span class="due ${sla.over ? "over" : ""}">${esc(sla.txt)}</span>` : ""}</span>
-      <span class="meta"><span class="mono">${esc(t.id)}</span><span>${esc(t.priority)}</span><span>${esc(t.category)}</span><span>${esc(nameOf(t.requesterId))}</span>${t.assigneeId ? `<span>→ ${esc(nameOf(t.assigneeId))}</span>` : ""}</span>
+      <span class="meta"><span class="mono">${esc(t.id)}</span><span>${esc(t.priority)}</span><span>${esc(t.category)}</span><span>${esc(nameOf(t.requesterId))}</span>${t.assigneeId ? `<span>→ ${esc(nameOf(t.assigneeId))}</span>` : ""}${workOf(t).some((w) => !w.end) ? `<span class="live">● ${clockHTML(spentParts(t))}</span>` : workOf(t).length ? `<span>⏱ ${esc(fmtSpent(spentNow(spentParts(t))))}</span>` : ""}</span>
     </li>`;
   }).join("");
   empty.hidden = list.length > 0;
@@ -442,6 +557,7 @@ function renderDetail() {
       <div class="kv"><span class="k">Asset tag</span><span class="v mono">${esc(t.assetTag || "—")}</span></div>
       <div class="kv"><span class="k">Location</span><span class="v">${esc(t.location || "—")}</span></div>
     </div>
+    ${timeboxHTML(t, ro)}
     <div class="kv"><span class="k">Description</span><div class="desc">${esc(t.description || "No description given.")}</div></div>
     <div style="display:grid;gap:10px">
       <h3>Activity</h3>
@@ -472,7 +588,11 @@ function renderDetail() {
       let text;
       if (field === "status") {
         text = `Status: ${stLabel(t.status).label} → ${stLabel(v).label}`;
-        if (v === "resolved" || v === "closed") { if (!t.resolvedAt) patch.resolvedAt = Date.now(); }
+        if (v === "resolved" || v === "closed") {
+          if (!t.resolvedAt) patch.resolvedAt = Date.now();
+          const sp = stopAllPatch(t, Date.now());
+          if (sp) { Object.assign(patch, sp); text += " · work timers stopped"; }
+        }
         else patch.resolvedAt = null;
       } else if (field === "priority") text = `Priority: ${t.priority} → ${v}`;
       else text = `Category: ${t.category} → ${v}`;
@@ -482,7 +602,7 @@ function renderDetail() {
 }
 
 function render() {
-  renderStrip(); renderQueue(); renderDetail();
+  renderStrip(); renderTimerBar(); renderQueue(); renderDetail();
   $("newBtn").hidden = !S.canWrite;
   resolveNames(idsOnScreen());
 }
@@ -493,13 +613,16 @@ document.addEventListener("click", (e) => {
   if (stat) { const k = stat.dataset.k; S.filter.status = S.filter.status === k ? "active" : k; render(); return; }
   const row = e.target.closest(".row");
   if (row) { select(row.dataset.id); return; }
-  const act = e.target.closest("[data-act]")?.dataset.act;
-  if (!act) return;
-  const t = S.tickets.find((x) => x.id === S.sel);
+  const actEl = e.target.closest("[data-act]");
+  if (!actEl) return;
+  const act = actEl.dataset.act;
+  if (act === "open") { select(actEl.dataset.id); return; }
+  const t = S.tickets.find((x) => x.id === (actEl.dataset.id || S.sel));
   if (act === "new") openNew();
   if (act === "clear") { Object.assign(S.filter, { status: "active", q: "", cat: "", pri: "", mine: false }); syncToolbar(); render(); }
   if (act === "back") select(null);
   if (!t) return;
+  if (act.startsWith("t-")) { timerAct(t, act.slice(2)); return; }
   if (act === "take") writeTicket(t.id, { assigneeId: S.me, ...(t.status === "new" ? { status: "progress" } : {}) }, "Took this ticket");
   if (act === "unassign") writeTicket(t.id, { assigneeId: null }, "Unassigned");
   if (act === "note" || act === "note-resolve") {
@@ -510,8 +633,10 @@ document.addEventListener("click", (e) => {
     if (text) log.push({ kind: "note", by: S.me, at: now, text });
     const patch = { updatedAt: now };
     if (act === "note-resolve" && t.status !== "resolved") {
-      log.push({ kind: "event", by: S.me, at: now, text: `Status: ${stLabel(t.status).label} → Resolved` });
+      const sp = stopAllPatch(t, now);
+      log.push({ kind: "event", by: S.me, at: now, text: `Status: ${stLabel(t.status).label} → Resolved${sp ? " · work timers stopped" : ""}` });
       patch.status = "resolved"; if (!t.resolvedAt) patch.resolvedAt = now;
+      if (sp) Object.assign(patch, sp);
     }
     patch.log = log.slice(-300);
     S.drafts[t.id] = "";
